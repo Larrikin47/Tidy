@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -10,14 +10,22 @@ import {
   passwordError,
 } from '../lib/validation';
 import { getAuthErrorInfo, safeRedirect } from '../lib/authErrors';
+import { AUTH_CONFIRM_PATH, authRedirectUrl, resendConfirmationEmail } from '../lib/authFlows';
 import { PasswordField } from '../components/PasswordField';
-import { AlertCircleIcon, ArrowRightIcon } from '../components/Icons';
+import {
+  AlertCircleIcon,
+  ArrowRightIcon,
+  CheckCircleIcon,
+  MailIcon,
+} from '../components/Icons';
 
 type FieldErrors = {
   email?: string;
   password?: string;
   confirmPassword?: string;
 };
+
+type Notice = { tone: 'success' | 'error'; message: string };
 
 export function SignupPage() {
   useDocumentTitle('Create account · Tidy');
@@ -34,14 +42,31 @@ export function SignupPage() {
   const [showLoginLink, setShowLoginLink] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  // When a project verifies email addresses first, sign-up returns no session.
+  // We switch to a clear "check your email" step instead of treating that as
+  // an error or asking the visitor to change any project settings.
+  const [awaitingEmail, setAwaitingEmail] = useState<string | null>(null);
+  const [resendNotice, setResendNotice] = useState<Notice | null>(null);
+  const [resending, setResending] = useState(false);
+
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
+  const focusEmailAfterPanel = useRef(false);
 
-  function focusAlert() {
-    window.requestAnimationFrame(() => alertRef.current?.focus());
-  }
+  useEffect(() => {
+    if (!awaitingEmail && focusEmailAfterPanel.current) {
+      focusEmailAfterPanel.current = false;
+      emailRef.current?.focus();
+    }
+  }, [awaitingEmail]);
+
+  // The alert is rendered only once an error exists, so wait for the commit
+  // rather than assuming the next animation frame can see it and focus it.
+  useEffect(() => {
+    if (!submitting && formError) alertRef.current?.focus();
+  }, [formError, submitting]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,6 +97,7 @@ export function SignupPage() {
       const { data, error } = await supabase.auth.signUp({
         email: normalizedEmail,
         password,
+        options: { emailRedirectTo: authRedirectUrl(AUTH_CONFIRM_PATH) },
       });
 
       if (error) {
@@ -79,18 +105,15 @@ export function SignupPage() {
         setFormError(info.message);
         setShowLoginLink(Boolean(info.duplicate));
         setSubmitting(false);
-        focusAlert();
         return;
       }
 
       if (!data.session) {
-        // Fallback for projects where "Confirm email" was left enabled.
-        // With auto-confirm on (the documented setup), a session is returned.
-        setFormError(
-          'Your account was created, but this project still requires email confirmation. Confirm your email or turn off “Confirm email” in Supabase Auth settings, then log in.',
-        );
+        setAwaitingEmail(normalizedEmail);
+        setResendNotice(null);
+        setPassword('');
+        setConfirmPassword('');
         setSubmitting(false);
-        focusAlert();
         return;
       }
 
@@ -98,8 +121,91 @@ export function SignupPage() {
     } catch {
       setFormError('We couldn’t reach the server. Check your connection and try again.');
       setSubmitting(false);
-      focusAlert();
     }
+  }
+
+  async function handleResend() {
+    if (!awaitingEmail || resending) return;
+    setResending(true);
+    setResendNotice(null);
+    const outcome = await resendConfirmationEmail(awaitingEmail);
+    setResending(false);
+    setResendNotice({
+      tone: outcome.ok ? 'success' : 'error',
+      message: outcome.message,
+    });
+  }
+
+  function useDifferentEmail() {
+    focusEmailAfterPanel.current = true;
+    setAwaitingEmail(null);
+    setResendNotice(null);
+    setErrors({});
+    setFormError(null);
+    setShowLoginLink(false);
+  }
+
+  if (awaitingEmail) {
+    return (
+      <div className="auth-form-view">
+        <div className="auth-success-icon" aria-hidden="true">
+          <MailIcon size={24} />
+        </div>
+        <p className="eyebrow">One last step</p>
+        <h1>Check your email</h1>
+        <p className="auth-lead">
+          We sent a link to <strong>{awaitingEmail}</strong>. Open it to finish
+          setting up your Tidy account.
+        </p>
+
+        {resendNotice ? (
+          <p
+            className={`auth-notice auth-notice-${resendNotice.tone}`}
+            role={resendNotice.tone === 'error' ? 'alert' : 'status'}
+          >
+            {resendNotice.tone === 'success' ? (
+              <CheckCircleIcon size={18} />
+            ) : (
+              <AlertCircleIcon size={18} />
+            )}
+            <span>{resendNotice.message}</span>
+          </p>
+        ) : null}
+
+        <div className="auth-actions-stack">
+          <button
+            type="button"
+            className="btn btn-accent btn-block btn-lg"
+            onClick={() => void handleResend()}
+            disabled={resending}
+          >
+            {resending ? (
+              <>
+                <span className="btn-spinner" aria-hidden="true" />
+                Sending…
+              </>
+            ) : (
+              'Resend email'
+            )}
+          </button>
+          <button
+            type="button"
+            className="btn btn-outlined btn-block"
+            onClick={useDifferentEmail}
+            disabled={resending}
+          >
+            Use a different email
+          </button>
+        </div>
+
+        <p className="auth-switch">
+          Already followed the link?{' '}
+          <Link to="/login" state={{ email: awaitingEmail, ...(from !== '/' ? { from } : {}) }}>
+            Log in
+          </Link>
+        </p>
+      </div>
+    );
   }
 
   return (

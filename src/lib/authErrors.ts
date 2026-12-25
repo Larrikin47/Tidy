@@ -5,9 +5,18 @@ type AuthErrorLike = {
   name?: string | null;
 } | null | undefined;
 
+export type AuthErrorContext =
+  | 'login'
+  | 'signup'
+  | 'resend'
+  | 'reset'
+  | 'password';
+
 export type AuthErrorInfo = {
   message: string;
   duplicate?: boolean;
+  /** True when login failed only because the email address is unconfirmed. */
+  unconfirmed?: boolean;
 };
 
 function isNetworkFailure(message: string, name: string): boolean {
@@ -27,7 +36,7 @@ function isNetworkFailure(message: string, name: string): boolean {
  */
 export function getAuthErrorInfo(
   error: AuthErrorLike,
-  context: 'login' | 'signup',
+  context: AuthErrorContext,
 ): AuthErrorInfo {
   const code = (error?.code ?? '').toLowerCase();
   const message = (error?.message ?? '').toLowerCase();
@@ -52,10 +61,55 @@ export function getAuthErrorInfo(
     }
     if (code === 'email_not_confirmed' || message.includes('email not confirmed')) {
       return {
-        message: 'Confirm your email address before logging in, then try again.',
+        message:
+          'Check your email and follow the link we sent before logging in.',
+        unconfirmed: true,
       };
     }
     return { message: 'We couldn’t log you in right now. Please try again.' };
+  }
+
+  if (context === 'resend') {
+    if (
+      code === 'user_already_exists' ||
+      code === 'email_exists' ||
+      message.includes('already confirmed') ||
+      message.includes('already been confirmed')
+    ) {
+      return {
+        message: 'That email address is already verified. Try logging in instead.',
+      };
+    }
+    if (code === 'user_not_found' || message.includes('user not found')) {
+      return {
+        message: 'We couldn’t find an unverified account for that email. Try logging in instead.',
+      };
+    }
+    return {
+      message: 'We couldn’t send that email right now. Please try again in a moment.',
+    };
+  }
+
+  if (context === 'reset') {
+    return {
+      message: 'We couldn’t send that email right now. Please try again in a moment.',
+    };
+  }
+
+  if (context === 'password') {
+    if (
+      code === 'same_password' ||
+      message.includes('different from the old password') ||
+      message.includes('should be different')
+    ) {
+      return { message: 'Choose a new password that’s different from your old one.' };
+    }
+    if (code === 'weak_password' || message.includes('password should be')) {
+      return { message: 'That password is too weak. Use at least 8 characters.' };
+    }
+    return {
+      message: 'We couldn’t update your password right now. Please try again.',
+    };
   }
 
   const duplicate =
@@ -95,7 +149,7 @@ export function getAuthErrorInfo(
 
 export function mapAuthError(
   error: AuthErrorLike,
-  context: 'login' | 'signup',
+  context: AuthErrorContext,
 ): string {
   return getAuthErrorInfo(error, context).message;
 }
@@ -116,12 +170,20 @@ export function mapDataError(error: unknown, action: string): string {
   return action;
 }
 
+const AUTH_ONLY_PATHS = [
+  '/login',
+  '/signup',
+  '/forgot-password',
+  '/reset-password',
+  '/auth/confirm',
+];
+
 /** Only allow same-origin, app-relative redirects after authentication. */
 export function safeRedirect(from: unknown): string {
   if (typeof from !== 'string') return '/';
   if (!from.startsWith('/')) return '/';
   if (from.startsWith('//') || from.startsWith('/\\')) return '/';
-  if (from === '/login' || from === '/signup' || from.startsWith('/login?') || from.startsWith('/signup?')) {
+  if (AUTH_ONLY_PATHS.some((path) => from === path || from.startsWith(`${path}?`))) {
     return '/';
   }
   return from;

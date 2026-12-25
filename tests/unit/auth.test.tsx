@@ -93,8 +93,9 @@ describe('authentication screens and guards', () => {
     expect(fake.dataCalls[0]).toMatchObject({
       table: 'lists',
       action: 'select',
-      filters: expect.arrayContaining([['user_id', fake.session?.user.id]]),
+      columns: expect.stringContaining('user_id'),
     });
+    expect(fake.dataCalls[0].columns).toContain('list_shares');
   });
 
   it('returns the visitor to the protected page they originally asked for after login', async () => {

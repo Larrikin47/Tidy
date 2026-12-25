@@ -23,7 +23,7 @@ test('a phone user can sign up, create a list, tick an item, and move between th
 
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(TEST_PASSWORD);
-  await page.getByLabel('Confirm password').fill(TEST_PASSWORD);
+  await page.getByLabel('Confirm password', { exact: true }).fill(TEST_PASSWORD);
   await page.getByRole('button', { name: 'Create account' }).click();
 
   await expect(sidebar(page).getByRole('heading', { name: 'Your lists' })).toBeVisible();
@@ -53,11 +53,11 @@ test('a phone user can sign up, create a list, tick an item, and move between th
   ).toBeChecked();
   await noHorizontalOverflow(page);
 
-  // The back link returns to the list index pane.
+  // The back link returns to the list index pane (the sidebar is the index on phones).
   await page.getByRole('link', { name: 'All lists' }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(sidebar(page)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Pick up where you left off.' })).toBeVisible();
+  await expect(sidebar(page).getByRole('heading', { name: 'Your lists' })).toBeVisible();
 
   const listLink = sidebarListLink(page, 'Groceries');
   await expect(listLink).toBeVisible();

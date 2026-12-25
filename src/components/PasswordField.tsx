@@ -1,4 +1,4 @@
-import { forwardRef, useId, useState } from 'react';
+import { forwardRef, useId, useState, type ReactNode } from 'react';
 import { EyeIcon, EyeOffIcon } from './Icons';
 
 type PasswordFieldProps = {
@@ -12,6 +12,8 @@ type PasswordFieldProps = {
   autoComplete: string;
   placeholder?: string;
   disabled?: boolean;
+  /** Optional control rendered beside the label, e.g. a “Forgot password?” link. */
+  labelAction?: ReactNode;
 };
 
 export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(
@@ -27,6 +29,7 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(
       autoComplete,
       placeholder,
       disabled = false,
+      labelAction,
     },
     ref,
   ) {
@@ -40,7 +43,10 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(
 
     return (
       <div className="field">
-        <label htmlFor={inputId}>{label}</label>
+        <div className="field-label-row">
+          <label htmlFor={inputId}>{label}</label>
+          {labelAction}
+        </div>
         <div className="password-wrap">
           <input
             ref={ref}

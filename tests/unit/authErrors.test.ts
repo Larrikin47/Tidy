@@ -30,7 +30,7 @@ describe('auth error mapping', () => {
   it('maps unconfirmed email on login', () => {
     expect(
       mapAuthError({ code: 'email_not_confirmed', message: 'Email not confirmed' }, 'login'),
-    ).toBe('Confirm your email address before logging in, then try again.');
+    ).toBe('Check your email and follow the link we sent before logging in.');
   });
 
   it.each([

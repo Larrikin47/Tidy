@@ -78,7 +78,7 @@ export async function apiSignUp(
   if (!response.ok) throw authFailure(response.status, body);
   if (!body?.access_token || !body.refresh_token || !body.user?.id) {
     throw new Error(
-      'Sign-up succeeded without a session. Enable "Confirm email" off (mailer_autoconfirm) in Supabase Auth settings.',
+      'Sign-up succeeded without a session. If email confirmation is enabled for the project, confirm the address through the emailed link before signing in.',
     );
   }
   return {
@@ -169,6 +169,19 @@ export function wasBlocked(result: RestResult): boolean {
   return result.ok && returnedRows(result).length === 0;
 }
 
+/** Calls a PostgREST RPC directly with the caller's access token. */
+export async function restRpc(
+  name: string,
+  session: Pick<ApiSession, 'accessToken'>,
+  body: Record<string, unknown>,
+): Promise<RestResult> {
+  return restRequest(`rpc/${name}`, {
+    method: 'POST',
+    token: session.accessToken,
+    body,
+  });
+}
+
 export async function apiCreateList(
   session: ApiSession,
   name: string,
@@ -182,7 +195,7 @@ export async function apiCreateList(
   const [row] = returnedRows(result) as Array<{ id?: string; name?: string }>;
   if (result.status !== 201 || !row?.id) {
     throw new Error(
-      `Could not create list via REST (status ${result.status}). Is the migration applied and Confirm email off?`,
+      `Could not create list via REST (status ${result.status}). Is the latest migration applied?`,
     );
   }
   return { id: row.id, name: row.name ?? name };
@@ -265,7 +278,7 @@ export async function signUpThroughUi(
   await expect(page.getByRole('heading', { name: 'Create your Tidy account' })).toBeVisible();
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByLabel('Confirm password').fill(password);
+  await page.getByLabel('Confirm password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(sidebar(page).getByRole('heading', { name: 'Your lists' })).toBeVisible();
 }
@@ -305,11 +318,52 @@ export async function createListThroughUi(page: Page, name: string): Promise<str
   return new URL(page.url()).pathname.split('/').pop() as string;
 }
 
-export async function addItemThroughUi(page: Page, text: string): Promise<void> {
+export async function addItemThroughUi(
+  page: Page,
+  text: string,
+  dueDate?: string,
+): Promise<void> {
   const input = page.getByRole('textbox', { name: 'Add an item' });
   await input.fill(text);
+  if (dueDate) {
+    await page.getByLabel('Due date (optional)').fill(dueDate);
+  }
   await input.press('Enter');
   await expect(input).toHaveValue('');
+  if (dueDate) {
+    await expect(page.getByLabel('Due date (optional)')).toHaveValue('');
+  }
+}
+
+export function itemRow(page: Page, text: string): Locator {
+  return page.locator('.item-row').filter({
+    has: page.locator('.item-text', { hasText: new RegExp(`^${escapeRegExp(text)}$`) }),
+  });
+}
+
+export function filterButton(page: Page, label: 'All' | 'To do' | 'Done'): Locator {
+  return page
+    .getByRole('group', { name: 'Filter items' })
+    .getByRole('button', { name: new RegExp(`^${escapeRegExp(label)}`) });
+}
+
+/** Local calendar date (YYYY-MM-DD) `days` from today, matching the app's dates. */
+export function isoDateOffset(days: number): string {
+  const now = new Date();
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** The app's short date label ("Dec 24" or "Dec 24, 2027") for `days` from today. */
+export function shortDateOffset(days: number): string {
+  const now = new Date();
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12);
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
 }
 
 export async function noHorizontalOverflow(page: Page): Promise<void> {

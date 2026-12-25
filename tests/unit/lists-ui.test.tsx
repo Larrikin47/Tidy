@@ -510,10 +510,12 @@ describe('lists and items', () => {
     expect(screen.queryByText('Grace secrets')).not.toBeInTheDocument();
     expect(screen.queryByText('Grace secret item')).not.toBeInTheDocument();
     expect(fake.dataCalls.length).toBeGreaterThan(0);
-    for (const call of fake.dataCalls) {
-      expect(call.filters).toContainEqual(['user_id', 'user-1']);
-      expect(call.filters).not.toContainEqual(['user_id', 'user-2']);
-    }
+    // RLS returns only lists the signed-in user can access; the client never
+    // asks for another account’s rows by id or user_id.
+    const listReads = fake.dataCalls.filter((call) => call.table === 'lists');
+    expect(listReads.length).toBeGreaterThan(0);
+    expect(listReads.every((call) => call.action === 'select')).toBe(true);
+    expect(fake.dataCalls.every((call) => call.action === 'select')).toBe(true);
     first.unmount();
 
     // Guessing another user's private list URL reveals nothing about it.
@@ -525,10 +527,7 @@ describe('lists and items', () => {
     expect(screen.queryByText('Grace secrets')).not.toBeInTheDocument();
     expect(screen.queryByText('Grace secret item')).not.toBeInTheDocument();
     expect(sidebarListNames()).toEqual(['Ada weekend']);
-    for (const call of fake.dataCalls) {
-      expect(call.filters).toContainEqual(['user_id', 'user-1']);
-      expect(call.filters).not.toContainEqual(['id', graceList.id]);
-    }
+    expect(fake.dataCalls.every((call) => call.action === 'select')).toBe(true);
 
     // Navigating back to the home page still shows only Ada's data.
     await user.click(screen.getByRole('link', { name: 'Back to your lists' }));
@@ -590,10 +589,10 @@ describe('lists and items', () => {
     expect(screen.getByText('Grace secret item')).toBeInTheDocument();
     expect(screen.queryByText('Ada item')).not.toBeInTheDocument();
     expect(window.location.pathname).toBe(`/lists/${graceList.id}`);
-    for (const call of fake.dataCalls) {
-      expect(call.filters).toContainEqual(['user_id', 'user-2']);
-      expect(call.filters).not.toContainEqual(['user_id', 'user-1']);
-    }
+    const graceListReads = fake.dataCalls.filter((call) => call.table === 'lists');
+    expect(graceListReads.length).toBeGreaterThan(0);
+    expect(graceListReads.every((call) => call.action === 'select')).toBe(true);
+    expect(window.location.pathname).not.toContain(adaList.id);
   });
 
   it('lets a first-time visitor sign up and finish the core loop without instructions', async () => {

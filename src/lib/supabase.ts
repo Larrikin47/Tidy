@@ -16,7 +16,11 @@ export const supabase = createClient(
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: false,
+      // Needed for email links (verification and password reset) that return
+      // with session tokens in the URL fragment. Tokens are consumed by the
+      // Supabase client and never rendered or logged by the app.
+      detectSessionInUrl: true,
+      flowType: 'implicit',
       storageKey: 'tidy-auth-session',
     },
   },

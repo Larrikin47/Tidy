@@ -3,6 +3,7 @@ import {
   ITEM_TEXT_MAX,
   LIST_NAME_MAX,
   confirmPasswordError,
+  dueDateError,
   emailError,
   itemTextError,
   listNameError,
@@ -105,4 +106,25 @@ describe('itemTextError', () => {
       'Keep items to 200 characters or fewer.',
     );
   });
+});
+
+describe('dueDateError', () => {
+  it('treats an empty or omitted due date as optional', () => {
+    expect(dueDateError('')).toBeNull();
+    expect(dueDateError('   ')).toBeNull();
+    expect(dueDateError(null)).toBeNull();
+    expect(dueDateError(undefined)).toBeNull();
+  });
+
+  it('accepts real calendar dates in YYYY-MM-DD form', () => {
+    expect(dueDateError('2026-12-31')).toBeNull();
+    expect(dueDateError(' 2024-02-29 ')).toBeNull();
+  });
+
+  it.each(['2026-02-30', '2026-13-01', '12/31/2026', 'tomorrow', '2026-12-31T00:00:00Z'])(
+    'rejects invalid due date %j',
+    (value) => {
+      expect(dueDateError(value)).toBe('Enter a valid due date.');
+    },
+  );
 });

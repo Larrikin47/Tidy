@@ -1,3 +1,5 @@
+import { isValidIsoDate } from './dates';
+
 export const LIST_NAME_MAX = 60;
 export const ITEM_TEXT_MAX = 200;
 export const PASSWORD_MIN = 8;
@@ -59,5 +61,13 @@ export function itemTextError(value: string): string | null {
   if (text.length > ITEM_TEXT_MAX) {
     return `Keep items to ${ITEM_TEXT_MAX} characters or fewer.`;
   }
+  return null;
+}
+
+/** Due dates are optional; when present they must be a real YYYY-MM-DD date. */
+export function dueDateError(value: string | null | undefined): string | null {
+  const date = (value ?? '').trim();
+  if (!date) return null;
+  if (!isValidIsoDate(date)) return 'Enter a valid due date.';
   return null;
 }

@@ -1,5 +1,6 @@
 import { Link, Outlet } from 'react-router-dom';
 import { Brand } from './Brand';
+import { ThemeToggle } from './ThemeToggle';
 import { CheckIcon, LockIcon } from './Icons';
 
 const MOCK_OPEN_ITEMS = [
@@ -74,12 +75,13 @@ export function AuthLayout() {
         <div className="showcase-bottom">
           <p>
             <LockIcon size={16} />
-            Private by default. Only you can see your lists.
+            Private by default. Share only when you choose.
           </p>
         </div>
       </aside>
 
       <main className="auth-panel">
+        <ThemeToggle className="auth-theme-toggle" />
         <div className="auth-card">
           <Outlet />
         </div>

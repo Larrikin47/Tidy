@@ -17,6 +17,10 @@ blob-report/
 .vercel
 .vercelignore
 
+# Supabase CLI local state
+supabase/.temp/
+supabase/.branches/
+
 # OS / editor noise
 .DS_Store
 Thumbs.db

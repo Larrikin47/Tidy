@@ -28,6 +28,7 @@ test.describe('database-enforced isolation', () => {
     const attempts: Array<{ method: 'GET' | 'POST'; path: string; body?: unknown }> = [
       { method: 'GET', path: 'lists?select=*' },
       { method: 'GET', path: 'items?select=*' },
+      { method: 'GET', path: 'list_shares?select=*' },
       { method: 'POST', path: 'lists', body: { name: 'anonymous list' } },
       {
         method: 'POST',
@@ -35,6 +36,15 @@ test.describe('database-enforced isolation', () => {
         body: {
           list_id: '00000000-0000-0000-0000-000000000000',
           text: 'anonymous item',
+        },
+      },
+      {
+        method: 'POST',
+        path: 'list_shares',
+        body: {
+          list_id: '00000000-0000-0000-0000-000000000000',
+          user_id: '00000000-0000-0000-0000-000000000000',
+          email: 'anon@example.com',
         },
       },
     ];
@@ -64,6 +74,29 @@ test.describe('database-enforced isolation', () => {
     expect(isDenied(remove), `anon DELETE items should be denied (got ${remove.status})`).toBe(
       true,
     );
+
+    const sharesWrite = await restRequest('list_shares', {
+      method: 'POST',
+      body: {
+        list_id: '00000000-0000-0000-0000-000000000000',
+        user_id: '00000000-0000-0000-0000-000000000000',
+        email: 'anon@example.com',
+      },
+    });
+    expect(
+      isDenied(sharesWrite),
+      `anon POST list_shares should be denied (got ${sharesWrite.status})`,
+    ).toBe(true);
+
+    for (const rpcName of ['share_list', 'unshare_list', 'reorder_items']) {
+      const rpc = await restRequest(`rpc/${rpcName}`, { method: 'POST', body: {} });
+      // Without an EXECUTE grant PostgREST either refuses (401/403) or does
+      // not expose the function at all (404); neither can run any query.
+      expect(
+        [401, 403, 404].includes(rpc.status),
+        `anon rpc/${rpcName} should be blocked (got ${rpc.status}: ${rpc.text})`,
+      ).toBe(true);
+    }
 
     // The cron function calls this RPC with the public key and no user session.
     const rpc = await restRequest('rpc/keepalive', { method: 'POST', body: {} });
@@ -300,6 +333,62 @@ test.describe('database-enforced isolation', () => {
       `lists.user_id should not be insertable: ${spoofList.status} ${spoofList.text}`,
     ).toBe(false);
     expect(spoofList.status).toBeGreaterThanOrEqual(400);
+
+    // Manual position is triggers/RPC-only: clients cannot set or change it.
+    const spoofPositionUpdate = await restRequest(`items?id=eq.${item.id}`, {
+      method: 'PATCH',
+      token: alice.accessToken,
+      body: { position: 1 },
+      prefer: 'return=representation',
+    });
+    expect(
+      isDenied(spoofPositionUpdate),
+      `items.position should not be updatable: ${spoofPositionUpdate.status} ${spoofPositionUpdate.text}`,
+    ).toBe(true);
+
+    const spoofPositionInsert = await restRequest('items', {
+      method: 'POST',
+      token: alice.accessToken,
+      body: { list_id: listOne.id, text: 'Spoofed order', position: 5 },
+      prefer: 'return=representation',
+    });
+    expect(
+      isDenied(spoofPositionInsert),
+      `items.position should not be insertable: ${spoofPositionInsert.status} ${spoofPositionInsert.text}`,
+    ).toBe(true);
+
+    // Due dates are an allowed, optional column on insert and update.
+    const datedInsert = await restRequest('items', {
+      method: 'POST',
+      token: alice.accessToken,
+      body: { list_id: listOne.id, text: 'Dated item', due_date: '2026-12-31' },
+      prefer: 'return=representation',
+    });
+    expect(datedInsert.status).toBe(201);
+    const [datedItem] = returnedRows(datedInsert) as Array<{
+      id: string;
+      due_date: string | null;
+      position: number;
+    }>;
+    expect(datedItem.due_date).toBe('2026-12-31');
+    // The insert trigger puts new items at the end, ignoring any client value.
+    expect(datedItem.position).toBeGreaterThan(0);
+
+    const datedUpdate = await restRequest(`items?id=eq.${item.id}`, {
+      method: 'PATCH',
+      token: alice.accessToken,
+      body: { due_date: '2026-12-24' },
+      prefer: 'return=representation',
+    });
+    expect(datedUpdate.status).toBe(200);
+    expect(returnedRows(datedUpdate)[0]).toMatchObject({ due_date: '2026-12-24' });
+
+    const invalidDate = await restRequest(`items?id=eq.${item.id}`, {
+      method: 'PATCH',
+      token: alice.accessToken,
+      body: { due_date: 'not-a-date' },
+    });
+    expect(invalidDate.ok).toBe(false);
 
     // Nothing changed for Alice or Bob.
     const itemAfter = await apiGetRow(alice, 'items', item.id);

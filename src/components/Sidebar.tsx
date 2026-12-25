@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLists } from '../context/ListsContext';
 import { useToast } from '../context/ToastContext';
 import { Brand } from './Brand';
+import { ThemeToggle } from './ThemeToggle';
 import {
   AlertCircleIcon,
   ListIcon,
@@ -11,6 +12,7 @@ import {
   LogOutIcon,
   PlusIcon,
   RefreshIcon,
+  UsersIcon,
 } from './Icons';
 import { countOpen, formatOpenCount } from '../lib/lists';
 import { listNameError } from '../lib/validation';
@@ -208,6 +210,7 @@ export function Sidebar() {
             <ul className="list-nav">
               {lists.map((list) => {
                 const open = countOpen(list.items);
+                const sharedWithMe = Boolean(user && list.user_id !== user.id);
                 return (
                   <li key={list.id}>
                     <NavLink
@@ -217,7 +220,15 @@ export function Sidebar() {
                         `list-link${isActive ? ' is-active' : ''}`
                       }
                     >
-                      <span className="list-link-name">{list.name}</span>
+                      <span className="list-link-main">
+                        <span className="list-link-name">{list.name}</span>
+                        {sharedWithMe ? (
+                          <span className="list-shared-tag">
+                            <UsersIcon size={12} />
+                            Shared with you
+                          </span>
+                        ) : null}
+                      </span>
                       <span
                         className="list-count"
                         aria-label={`${open} open ${open === 1 ? 'item' : 'items'}`}
@@ -235,7 +246,8 @@ export function Sidebar() {
 
       <div className="sidebar-foot">
         <LockIcon size={14} />
-        <span>Private to you</span>
+        <span className="sidebar-foot-text">Private by default</span>
+        <ThemeToggle className="sidebar-theme-toggle" />
       </div>
     </aside>
   );

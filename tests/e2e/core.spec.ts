@@ -46,12 +46,12 @@ test('a first-time visitor signs up, creates a list, ticks an item, and keeps it
 
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill('short');
-  await page.getByLabel('Confirm password').fill('short');
+  await page.getByLabel('Confirm password', { exact: true }).fill('short');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByText('Use at least 8 characters.')).toBeVisible();
 
   await page.getByLabel('Password', { exact: true }).fill(TEST_PASSWORD);
-  await page.getByLabel('Confirm password').fill(TEST_PASSWORD);
+  await page.getByLabel('Confirm password', { exact: true }).fill(TEST_PASSWORD);
   await page.getByRole('button', { name: 'Create account' }).click();
 
   await expect(sidebar(page).getByRole('heading', { name: 'Your lists' })).toBeVisible();
@@ -185,7 +185,7 @@ test('wrong credentials, invalid input, and duplicate signups show clear errors;
   await expect(page.getByRole('heading', { name: 'Create your Tidy account' })).toBeVisible();
   await page.getByLabel('Email').fill(account.email);
   await page.getByLabel('Password', { exact: true }).fill(account.password);
-  await page.getByLabel('Confirm password').fill(account.password);
+  await page.getByLabel('Confirm password', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Create account' }).click();
   const alert = page.getByRole('alert');
   await expect(alert).toContainText(

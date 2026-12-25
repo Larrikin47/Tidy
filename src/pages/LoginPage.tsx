@@ -1,14 +1,20 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { emailError, normalizeEmail, passwordError } from '../lib/validation';
 import { getAuthErrorInfo, safeRedirect } from '../lib/authErrors';
+import { resendConfirmationEmail } from '../lib/authFlows';
 import { PasswordField } from '../components/PasswordField';
-import { AlertCircleIcon, ArrowRightIcon } from '../components/Icons';
+import {
+  AlertCircleIcon,
+  ArrowRightIcon,
+  CheckCircleIcon,
+} from '../components/Icons';
 
 type FieldErrors = { email?: string; password?: string };
+type Notice = { tone: 'success' | 'error'; message: string };
 
 export function LoginPage() {
   useDocumentTitle('Log in · Tidy');
@@ -30,17 +36,26 @@ export function LoginPage() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [canResend, setCanResend] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendNotice, setResendNotice] = useState<Notice | null>(null);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
-  function focusPassword() {
-    // The field is disabled while submitting, so wait for it to be re-enabled
-    // before moving focus back to it.
-    window.requestAnimationFrame(() => {
-      passwordRef.current?.focus();
-      passwordRef.current?.select();
-    });
+  // Once a failed sign-in has re-enabled the field, move focus back to it so
+  // the person can correct the password without reaching for the mouse. An
+  // effect runs after the disabled attribute is removed from the DOM.
+  useEffect(() => {
+    if (submitting || !formError) return;
+    passwordRef.current?.focus();
+    passwordRef.current?.select();
+  }, [formError, submitting]);
+
+  function clearLoginError() {
+    if (formError) setFormError(null);
+    if (canResend) setCanResend(false);
+    if (resendNotice) setResendNotice(null);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -55,6 +70,8 @@ export function LoginPage() {
 
     setErrors(nextErrors);
     setFormError(null);
+    setCanResend(false);
+    setResendNotice(null);
 
     if (nextErrors.email || nextErrors.password) {
       if (nextErrors.email) emailRef.current?.focus();
@@ -70,9 +87,10 @@ export function LoginPage() {
       });
 
       if (error) {
-        setFormError(getAuthErrorInfo(error, 'login').message);
+        const info = getAuthErrorInfo(error, 'login');
+        setFormError(info.message);
+        setCanResend(Boolean(info.unconfirmed));
         setSubmitting(false);
-        focusPassword();
         return;
       }
 
@@ -82,8 +100,25 @@ export function LoginPage() {
     } catch {
       setFormError('We couldn’t reach the server. Check your connection and try again.');
       setSubmitting(false);
-      focusPassword();
     }
+  }
+
+  async function handleResend() {
+    if (resending) return;
+    const validation = emailError(email);
+    if (validation) {
+      setFormError(validation);
+      emailRef.current?.focus();
+      return;
+    }
+    setResending(true);
+    setResendNotice(null);
+    const outcome = await resendConfirmationEmail(email);
+    setResending(false);
+    setResendNotice({
+      tone: outcome.ok ? 'success' : 'error',
+      message: outcome.message,
+    });
   }
 
   return (
@@ -99,6 +134,41 @@ export function LoginPage() {
               <AlertCircleIcon size={18} />
               <span>{formError}</span>
             </div>
+          ) : null}
+
+          {canResend ? (
+            <div className="auth-resend-box">
+              <p>Didn’t get the email? Check your spam folder, or we can send a fresh link.</p>
+              <button
+                type="button"
+                className="btn btn-outlined btn-sm"
+                onClick={() => void handleResend()}
+                disabled={resending}
+              >
+                {resending ? (
+                  <>
+                    <span className="btn-spinner btn-spinner-dark" aria-hidden="true" />
+                    Sending…
+                  </>
+                ) : (
+                  'Resend email'
+                )}
+              </button>
+            </div>
+          ) : null}
+
+          {resendNotice ? (
+            <p
+              className={`auth-notice auth-notice-${resendNotice.tone}`}
+              role={resendNotice.tone === 'error' ? 'alert' : 'status'}
+            >
+              {resendNotice.tone === 'success' ? (
+                <CheckCircleIcon size={18} />
+              ) : (
+                <AlertCircleIcon size={18} />
+              )}
+              <span>{resendNotice.message}</span>
+            </p>
           ) : null}
 
           <div className="field">
@@ -117,7 +187,7 @@ export function LoginPage() {
               onChange={(event) => {
                 setEmail(event.target.value);
                 if (errors.email) setErrors((current) => ({ ...current, email: undefined }));
-                if (formError) setFormError(null);
+                clearLoginError();
               }}
               disabled={submitting}
               required
@@ -137,11 +207,20 @@ export function LoginPage() {
             id="login-password"
             name="password"
             label="Password"
+            labelAction={
+              <Link
+                className="field-label-link"
+                to="/forgot-password"
+                state={email.trim() ? { email: normalizeEmail(email) } : undefined}
+              >
+                Forgot password?
+              </Link>
+            }
             value={password}
             onChange={(value) => {
               setPassword(value);
               if (errors.password) setErrors((current) => ({ ...current, password: undefined }));
-              if (formError) setFormError(null);
+              clearLoginError();
             }}
             error={errors.password}
             autoComplete="current-password"
