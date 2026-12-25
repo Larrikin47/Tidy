@@ -10,6 +10,10 @@ Built with **React 19 + Vite + TypeScript** on the front end and **Supabase (Aut
 - **Login:** <https://tidy-omega.vercel.app/login>
 - **Repository:** <https://github.com/Larrikin47/Tidy>
 
+- Test credentials email : atf@warmup.com
+                Password : 4tfteamvector
+    
+
 The production site is deployed from `main` by Vercel. See [Deploy to Vercel](#deploy-to-vercel) for the hosting setup and post-deploy checks.
 
 ## What it does
